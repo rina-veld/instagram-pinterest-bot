@@ -12,8 +12,9 @@ import requests
 from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
 PROFILE = 'rina_vellichor'
+PINTEREST_BOARD = 'Dollhouse miniatures'
 SOURCE = f'https://imginn.com/{PROFILE}/'
-API = 'https://zernio.com/api/v1'
+API = 'https://api.zernio.com/v1'
 HISTORY = Path('instagram_history.json')
 SEO = Path('seo.json')
 POST_RE = re.compile(r'^/p/([A-Za-z0-9_-]+)/?$')
@@ -21,18 +22,33 @@ IMAGE_TYPES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'}
 
 
 def api(method, path, **kwargs):
-    r = requests.request(method, API + path, headers={
-        'Authorization': 'Bearer ' + os.environ['ZERNIO_API_KEY'],
-        'Accept': 'application/json'}, timeout=60, **kwargs)
+    key = os.environ.get('ZERNIO_API_KEY', '').strip()
+    if not key:
+        raise RuntimeError('ZERNIO_API_KEY is empty. Check repository Actions secrets.')
+    if key.lower().startswith('bearer '):
+        raise RuntimeError('Save only the API key, without the Bearer prefix.')
+    headers = {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}
+    r = requests.request(method, API + path, headers=headers, timeout=60, **kwargs)
+    if r.status_code == 401:
+        print('ZERNIO_API_KEY is present. The accounts request was rejected.', flush=True)
+        if r.history:
+            print('API request was redirected.', flush=True)
+        try:
+            check = requests.get(API + '/auth/verify', headers=headers, timeout=30)
+            print(f'Zernio auth/verify: HTTP {check.status_code}', flush=True)
+            if check.status_code == 200:
+                print('Credential accepted by auth/verify; check API resource permissions or endpoint access.', flush=True)
+            elif check.status_code == 401:
+                print('Credential rejected by auth/verify. Check the key status and workspace in Zernio.', flush=True)
+        except requests.RequestException:
+            print('Credential verification request failed to connect.', flush=True)
     if not r.ok or r.status_code == 207:
         raise RuntimeError(f'Zernio {method} {path}: HTTP {r.status_code}')
     return r.json()
 
 
 def destination():
-    name = os.environ.get('PINTEREST_BOARD', '').strip()
-    if not name:
-        raise RuntimeError('Set PINTEREST_BOARD to the exact Pinterest board name.')
+    name = PINTEREST_BOARD
     accounts = api('GET', '/accounts?platform=pinterest')['accounts']
     accounts = [a for a in accounts if a.get('platform') == 'pinterest' and a.get('isActive', True)]
     if len(accounts) != 1:
