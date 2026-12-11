@@ -1,0 +1,45 @@
+name: Publish archive to Pinterest
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Check data only (do not publish)'
+        type: boolean
+        default: true
+  schedule:
+    - cron: '23 0 * * *'
+    - cron: '23 4 * * *'
+    - cron: '23 8 * * *'
+    - cron: '23 12 * * *'
+    - cron: '23 16 * * *'
+    - cron: '23 20 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pinterest-archive-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install requests
+      - name: Publish one archive pin
+        env:
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ARCHIVE_SCHEDULE: ${{ github.event.schedule }}
+          CHECK_ONLY: ${{ inputs.check_only }}
+        run: |
+          if [ "$CHECK_ONLY" = "true" ]; then
+            python publish_archive.py --check
+          else
+            python publish_archive.py
+          fi
